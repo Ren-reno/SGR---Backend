@@ -4,6 +4,8 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.db.models import ProtectedError
+from django.db.models.functions import Cast, Concat, Greatest, Length, LPad
+from django.utils import timezone
 
 from organization.models import Delegation, Employee, Position
 from .soft_delete import SoftDeleteModel
@@ -136,7 +138,34 @@ class Commitment(SoftDeleteModel):
         return f"Compromiso {self.pk} — {self.origin} ({self.get_status_display()})"
 
 
+def activity_registration_year():
+    return timezone.localdate().year
+
+
 class Activity(SoftDeleteModel):
+    class EvidenceMode(models.TextChoices):
+        LEGACY = '', 'Registro anterior'
+        REQUIRED_PAIR = 'pareja', 'Operativa — requiere las dos fotos'
+        OPTIONAL = 'opcional', 'Sin fotos obligatorias'
+
+    STATUS_DRAFT = 'borrador'
+    STATUS_PENDING = 'pendiente'
+
+    # La fecha de la actividad es editable. El año del código se fija al alta.
+    code_year = models.PositiveSmallIntegerField(default=activity_registration_year, editable=False)
+    code = models.GeneratedField(
+        expression=Concat(
+            models.Value('ACT-'), Cast('code_year', models.CharField()), models.Value('-'),
+            LPad(
+                Cast('id', models.CharField()),
+                Greatest(Length(Cast('id', models.CharField())), models.Value(5)),
+                models.Value('0'),
+            ),
+        ),
+        output_field=models.CharField(max_length=30),
+        db_persist=True,
+        unique=True,
+    )
     employee = models.ForeignKey(
         Employee, on_delete=models.PROTECT, related_name='activities'
     )
@@ -162,6 +191,9 @@ class Activity(SoftDeleteModel):
     contact_name = models.CharField(max_length=150, blank=True)
     contact_phone = models.CharField(max_length=30, blank=True)
     status = models.CharField(max_length=30)
+    evidence_mode = models.CharField(
+        max_length=8, choices=EvidenceMode.choices, default=EvidenceMode.LEGACY, blank=True,
+    )
 
     def clean(self):
         super().clean()
@@ -179,6 +211,12 @@ class Activity(SoftDeleteModel):
     def __str__(self):
         return f"Actividad {self.pk} — {self.activity_type}"
 
+    @property
+    def status_label(self):
+        if self.evidence_mode:
+            return dict(ActivityReview.Decision.choices).get(self.status, self.status.capitalize())
+        return self.status.capitalize()
+
     def _before_soft_delete(self):
 
         live_evidence = self.evidence_items.all()
@@ -192,13 +230,20 @@ class Activity(SoftDeleteModel):
 
 class Evidence(SoftDeleteModel):
 
+    class PhotoStage(models.TextChoices):
+        UNCLASSIFIED = 'sin_clasificar', 'Sin clasificar'
+        BEFORE = 'antes', 'Antes'
+        AFTER = 'despues', 'Después'
+
     REVIEW_STATUS_PENDIENTE = 'pendiente'
     REVIEW_STATUS_APROBADA = 'aprobada'
     REVIEW_STATUS_RECHAZADA = 'rechazada'
+    REVIEW_STATUS_CORRECCION = 'correccion_solicitada'
     REVIEW_STATUS_CHOICES = [
         (REVIEW_STATUS_PENDIENTE, 'Pendiente'),
         (REVIEW_STATUS_APROBADA, 'Aprobada'),
         (REVIEW_STATUS_RECHAZADA, 'Rechazada'),
+        (REVIEW_STATUS_CORRECCION, 'Corrección solicitada'),
     ]
 
     CODE_PREFIX = 'EVID-'
@@ -217,6 +262,9 @@ class Evidence(SoftDeleteModel):
         Activity, on_delete=models.PROTECT, related_name='evidence_items'
     )
     file = models.FileField(upload_to='evidence/%Y/%m/', validators=[validate_evidence_file],)
+    photo_stage = models.CharField(
+        max_length=14, choices=PhotoStage.choices, default=PhotoStage.UNCLASSIFIED,
+    )
     date = models.DateField()
     metadata = models.TextField(blank=True, max_length=2000)
     review_status = models.CharField(
@@ -224,6 +272,15 @@ class Evidence(SoftDeleteModel):
         choices=REVIEW_STATUS_CHOICES,
         default=REVIEW_STATUS_PENDIENTE,
     )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['activity', 'photo_stage'],
+                condition=models.Q(deleted_at__isnull=True, photo_stage__in=['antes', 'despues']),
+                name='unique_live_evidence_photo_stage',
+            ),
+        ]
 
     def __str__(self):
         return self.code
@@ -268,6 +325,22 @@ class Evidence(SoftDeleteModel):
 
         for validation in Validation.objects.filter(evidence=self):
             validation.soft_delete()
+
+
+class ActivityReview(models.Model):
+    class Decision(models.TextChoices):
+        APPROVED = Evidence.REVIEW_STATUS_APROBADA, 'Aprobada'
+        CORRECTION = Evidence.REVIEW_STATUS_CORRECCION, 'Corrección solicitada'
+        REJECTED = Evidence.REVIEW_STATUS_RECHAZADA, 'Rechazada'
+
+    activity = models.ForeignKey(Activity, on_delete=models.PROTECT, related_name='reviews')
+    reviewer = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='activity_reviews')
+    decision = models.CharField(max_length=30, choices=Decision.choices)
+    notes = models.TextField(max_length=2000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-pk')
 
 
 class Validation(SoftDeleteModel):

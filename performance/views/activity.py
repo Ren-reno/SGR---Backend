@@ -25,7 +25,9 @@ from performance.deletion import SoftDeleteView
 from performance.forms import ActivityForm
 from performance.models import Activity, CatalogItem, Period
 from performance.pagination import SessionPaginationMixin
+from performance.registration import active_registrar, is_registrar, scope_operational_records
 from performance.scoping import DelegationScopedQuerysetMixin, scope_queryset_for_user
+from performance.views.registration import ActivityDraftCreateView
 
 
 class ActivityListView(
@@ -40,6 +42,9 @@ class ActivityListView(
     # `ordering` es obligatorio (ver SessionPaginationMixin); `-pk` desempata
     # actividades del mismo día para que ninguna cambie de página al recargar.
     ordering = ('-date', '-pk')
+
+    def get_scoped_queryset(self):
+        return scope_operational_records(super().get_scoped_queryset(), self.request.user)
 
     def get_queryset(self):
         qs = super().get_queryset().select_related(
@@ -80,6 +85,7 @@ class ActivityListView(
             .distinct()
         )
         context['filter_values'] = self.request.GET
+        context['can_register'] = active_registrar(self.request.user) is not None
         return context
 
 
@@ -102,6 +108,11 @@ class ActivityCreateView(
     success_message = 'Actividad registrada.'
     extra_context = {'page_title': 'Nueva actividad'}
 
+    def dispatch(self, request, *args, **kwargs):
+        if is_registrar(request.user):
+            return ActivityDraftCreateView.as_view()(request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
+
 
 class ActivityUpdateView(
     PermissionRequiredMixin, DelegationScopedQuerysetMixin,
@@ -109,6 +120,10 @@ class ActivityUpdateView(
 ):
     permission_required = 'performance.change_activity'
     delegation_lookup = 'employee__'
+
+    def get_scoped_queryset(self):
+        legacy = super().get_scoped_queryset().filter(evidence_mode=Activity.EvidenceMode.LEGACY)
+        return scope_operational_records(legacy, self.request.user)
     success_message = 'Actividad actualizada.'
     extra_context = {'page_title': 'Editar actividad'}
 
@@ -152,7 +167,7 @@ class ActivityExportView(PermissionRequiredMixin, DelegationScopedQuerysetMixin,
     ]
 
     def get(self, request, *args, **kwargs):
-        queryset = self.get_scoped_queryset().select_related(
+        queryset = scope_operational_records(self.get_scoped_queryset(), request.user).select_related(
             'employee', 'period', 'meta', 'attention',
         ).order_by('-date', '-pk')
 

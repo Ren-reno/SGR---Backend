@@ -24,8 +24,10 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
+from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import Client, RequestFactory, TestCase, override_settings
+from django.utils import timezone
 from django.views.generic import ListView
 
 from organization.models import Delegation, Employee, Position
@@ -89,6 +91,64 @@ def make_commitment(delegation, employee, origin='origen'):
         delegation=delegation, responsible=employee, origin=origin,
         requester='req', territory='t', due_date=date(2026, 6, 1),
     )
+
+
+class ActivityCodeAndPhotoStageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        _, cls.employee, cls.period, cls.attention = make_world()
+        cls.activity = make_activity(cls.employee, cls.period, cls.attention)
+
+    def test_code_is_generated_and_keeps_its_year_after_editing_the_activity_date(self):
+        code = f'ACT-{timezone.localdate().year}-{self.activity.pk:05d}'
+        self.assertEqual(self.activity.code, code)
+
+        self.period.end_date = date(2027, 12, 31)
+        self.period.save(update_fields=['end_date'])
+        self.activity.date = date(2027, 4, 1)
+        self.activity.code = 'CODIGO-EDITADO'
+        self.activity.save()
+        self.activity.refresh_from_db()
+
+        self.assertEqual(self.activity.date, date(2027, 4, 1))
+        self.assertEqual(self.activity.code, code)
+
+    def test_codes_are_unique_and_keep_all_digits_of_large_activity_ids(self):
+        activity_fields = {
+            name: getattr(self.activity, name) for name in (
+                'employee', 'period', 'attention', 'activity_type', 'service',
+                'sub_attention', 'date', 'request_description', 'action_taken', 'status',
+            )
+        }
+        large = Activity.objects.create(pk=100001, **activity_fields)
+        self.assertTrue(large.code.endswith('-100001'))
+        self.assertNotEqual(large.code, self.activity.code)
+
+    def test_unclassified_evidence_keeps_its_code_and_can_share_an_activity(self):
+        first = make_evidence(self.activity, 'EVID-ANTIGUA-1')
+        second = make_evidence(self.activity, 'EVID-ANTIGUA-2')
+
+        self.assertEqual(first.photo_stage, Evidence.PhotoStage.UNCLASSIFIED)
+        self.assertEqual(second.photo_stage, Evidence.PhotoStage.UNCLASSIFIED)
+        self.assertEqual(set(self.activity.evidence_items.values_list('pk', flat=True)), {first.pk, second.pk})
+
+    def test_each_photo_stage_allows_one_live_evidence_per_activity(self):
+        before = make_evidence(self.activity, 'EVID-ANTES')
+        before.photo_stage = Evidence.PhotoStage.BEFORE
+        before.save(update_fields=['photo_stage'])
+        after = make_evidence(self.activity, 'EVID-DESPUES')
+        after.photo_stage = Evidence.PhotoStage.AFTER
+        after.save(update_fields=['photo_stage'])
+
+        replacement = make_evidence(self.activity, 'EVID-REEMPLAZO')
+        replacement.photo_stage = Evidence.PhotoStage.BEFORE
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            replacement.save(update_fields=['photo_stage'])
+
+        before.soft_delete()
+        replacement.save(update_fields=['photo_stage'])
+        self.assertEqual(self.activity.evidence_items.get(photo_stage=Evidence.PhotoStage.BEFORE), replacement)
+        self.assertEqual(self.activity.evidence_items.get(photo_stage=Evidence.PhotoStage.AFTER), after)
 
 
 class SoftDeleteModelTests(TestCase):

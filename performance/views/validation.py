@@ -20,25 +20,17 @@ lado del servidor:
 """
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
+from django.core.paginator import Paginator
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, ListView, UpdateView
 
 from organization.models import Employee
 from performance.deletion import SoftDeleteView
 from performance.forms import DECISION_REJECTED, ValidationForm
-from performance.models import Validation
+from performance.models import Activity, ActivityReview, Validation
 from performance.pagination import SessionPaginationMixin
+from performance.registration import REVIEWER_GROUPS, scoped_review_activities, user_can_review
 from performance.scoping import DelegationScopedQuerysetMixin, scope_queryset_for_user
-
-REVIEWER_GROUPS = ('Administrador', 'Verificador')
-
-
-def user_can_review(user):
-    return user.is_authenticated and (
-        user.is_superuser
-        or user.groups.filter(name__in=REVIEWER_GROUPS).exists()
-    )
-
 
 class ReviewerPermissionMixin(PermissionRequiredMixin):
     def has_permission(self):
@@ -74,6 +66,23 @@ class ValidationListView(
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['can_review'] = user_can_review(self.request.user)
+        if context['can_review']:
+            code = self.request.GET.get('activity_code', '').strip()
+            states = [(Activity.STATUS_PENDING, 'Pendiente'), *ActivityReview.Decision.choices]
+            selected = self.request.GET.get('activity_status', Activity.STATUS_PENDING)
+            if selected and selected not in dict(states):
+                selected = Activity.STATUS_PENDING
+            queue = scoped_review_activities(self.request.user).select_related(
+                'employee', 'employee__delegation',
+            ).order_by('-pk')
+            if selected:
+                queue = queue.filter(status=selected)
+            if code:
+                queue = queue.filter(code__iexact=code)
+            context.update(
+                activity_code=code, activity_status=selected, activity_states=states,
+                review_queue=Paginator(queue, 25).get_page(self.request.GET.get('review_page')),
+            )
         context['decision_rejected'] = DECISION_REJECTED
         # Verificadores del propio ámbito, para el filtro (mismo criterio de
         # scoping que el resto del listado).

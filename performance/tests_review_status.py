@@ -29,10 +29,10 @@ migration_0008 = importlib.import_module(
 class ReviewStatusModelTests(TestCase):
     field = Evidence._meta.get_field('review_status')
 
-    def test_the_closed_set_is_pendiente_aprobada_rechazada_in_lowercase(self):
+    def test_the_closed_set_includes_correction_in_lowercase(self):
         self.assertEqual(
             [value for value, _label in self.field.choices],
-            ['pendiente', 'aprobada', 'rechazada'])
+            ['pendiente', 'aprobada', 'rechazada', 'correccion_solicitada'])
 
     def test_the_default_is_pendiente(self):
         self.assertEqual(self.field.default, Evidence.REVIEW_STATUS_PENDIENTE)
@@ -42,13 +42,13 @@ class ReviewStatusModelTests(TestCase):
         self.assertEqual(
             dict(self.field.choices),
             {'pendiente': 'Pendiente', 'aprobada': 'Aprobada',
-             'rechazada': 'Rechazada'})
+             'rechazada': 'Rechazada', 'correccion_solicitada': 'Corrección solicitada'})
         self.assertEqual(
             Evidence(review_status='aprobada').get_review_status_display(),
             'Aprobada')
 
     def test_valid_values_pass_validation(self):
-        for value in ('pendiente', 'aprobada', 'rechazada'):
+        for value in ('pendiente', 'aprobada', 'rechazada', 'correccion_solicitada'):
             with self.subTest(value=value):
                 self.assertEqual(self.field.clean(value, None), value)
 
@@ -166,7 +166,7 @@ class ReviewStatusSeedAndAdminTests(MediaRootMixin, TestCase):
         self.assertEqual(
             Evidence.objects.get(code='EVID-002').review_status, 'pendiente')
 
-    def test_the_admin_field_is_a_dropdown_with_the_three_values(self):
+    def test_the_admin_field_includes_all_review_status_values(self):
         response = self.login().get(
             '/admin/performance/evidence/EVID-001/change/')
         self.assertEqual(response.status_code, 200)
@@ -174,7 +174,7 @@ class ReviewStatusSeedAndAdminTests(MediaRootMixin, TestCase):
         self.assertIsInstance(field, forms.ChoiceField)
         self.assertEqual(
             [value for value, _ in field.choices],
-            ['pendiente', 'aprobada', 'rechazada'])
+            ['pendiente', 'aprobada', 'rechazada', 'correccion_solicitada'])
 
     def test_the_admin_field_rejects_the_old_capitalized_value(self):
         response = self.login().get(
@@ -184,13 +184,13 @@ class ReviewStatusSeedAndAdminTests(MediaRootMixin, TestCase):
         with self.assertRaises(ValidationError):
             field.clean('Aprobada')
 
-    def test_the_admin_filter_offers_the_three_labels(self):
+    def test_the_admin_filter_includes_the_correction_label(self):
         response = self.login().get('/admin/performance/evidence/')
         self.assertEqual(response.status_code, 200)
         spec = next(s for s in response.context['cl'].filter_specs
                     if s.field_path == 'review_status')
         labels = [choice['display'] for choice in spec.choices(response.context['cl'])]
-        self.assertEqual(labels, ['All', 'Pendiente', 'Aprobada', 'Rechazada'])
+        self.assertEqual(labels, ['All', 'Pendiente', 'Aprobada', 'Rechazada', 'Corrección solicitada'])
 
 
 class ReviewStatusWebTests(MediaRootMixin, TestCase):

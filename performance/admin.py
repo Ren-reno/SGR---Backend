@@ -102,6 +102,7 @@ class EvidenceInline(admin.TabularInline):
     Antes EvidenciaInline (Decisión 13)."""
     model = Evidence
     extra = 0
+    exclude = ('photo_stage',)
 
 
 class ValidationInline(admin.StackedInline):
@@ -297,7 +298,7 @@ class ActivityAdmin(admin.ModelAdmin):
             # "vea todo lo de su Delegación": el resultado correcto es
             # ningún registro, no todos.
             return qs.none()
-        return qs.filter(employee__delegation=delegation)
+        return qs.filter(employee__delegation=delegation, evidence_mode=Activity.EvidenceMode.LEGACY)
 
     def has_change_permission(self, request, obj=None):
         if not super().has_change_permission(request, obj):
@@ -353,7 +354,9 @@ class EvidenceAdmin(admin.ModelAdmin):
         if delegation is _NO_EMPLOYEE:
             # Bug 2: ver comentario equivalente en ActivityAdmin.get_queryset.
             return qs.none()
-        return qs.filter(activity__employee__delegation=delegation)
+        return qs.filter(
+            activity__employee__delegation=delegation, activity__evidence_mode=Activity.EvidenceMode.LEGACY,
+        )
 
     def has_change_permission(self, request, obj=None):
         if not super().has_change_permission(request, obj):
@@ -581,7 +584,8 @@ class ValidationAdmin(admin.ModelAdmin):
                 kwargs["queryset"] = Evidence.objects.none()
             elif delegation is not None:
                 kwargs["queryset"] = Evidence.objects.filter(
-                    activity__employee__delegation=delegation
+                    activity__employee__delegation=delegation,
+                    activity__evidence_mode=Activity.EvidenceMode.LEGACY,
                 )
         # Corrección (Fase 6, Paso 4c): mismo problema que "evidence" de
         # arriba, pero para "employee" -- sin esto, cualquier Verificador

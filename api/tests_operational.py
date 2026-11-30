@@ -10,6 +10,7 @@ from django.test import override_settings
 from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APITestCase
+from rest_framework_simplejwt.tokens import AccessToken
 
 from api.permissions import GROUP_API_ADMIN, GROUP_API_OPERADOR
 from organization.models import Delegation, Employee, Position
@@ -120,6 +121,30 @@ class OperationalApiTests(APITestCase):
         response = self.client.get(self.ev_detail(self.evidence.code))
         self.assertTrue(response.data['file'].startswith('http'))
         self.assertIn('/media/evidence/', response.data['file'])
+
+    def test_archivo_solicita_token_y_acota_operadores_por_delegacion(self):
+        url = self.evidence.file.url
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(self.sinrol)}')
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(self.operador)}')
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        norte = Delegation.objects.create(id='DEL-N', name='Norte', scope='Test')
+        operator = Employee.objects.create(
+            institutional_id='OPER-T1', user=self.operador, name='Operador Test',
+            position=self.employee.position, delegation=norte,
+        )
+        self.assertEqual(self.client.get(url).status_code, 404)
+        operator.delegation = self.employee.delegation
+        operator.save(update_fields=['delegation'])
+        for user in (self.operador, self.admin):
+            self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(user)}')
+            response = self.client.get(url, HTTP_ACCEPT='image/png')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['Content-Type'], 'image/png')
+            self.assertTrue(b''.join(response.streaming_content).startswith(b'\x89PNG'))
+            response.close()
 
     def test_detalle_validation_200(self):
         self.client.force_authenticate(self.operador)

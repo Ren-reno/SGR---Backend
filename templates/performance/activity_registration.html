@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Registro de actividad{% endblock %}
+{% block body_class %} class="wide registration"{% endblock %}
+{% block content %}
+  <div class="toolbar">
+    <h1>{% if reviewer_screen %}Revisión de actividad{% else %}Registro de actividad{% endif %}</h1>
+    {% if reviewer_screen %}
+      <a href="{% url 'performance:validation_list' %}">Volver a verificación</a>
+    {% else %}
+      <a href="{% url 'performance:activity_list' %}">Volver a actividades</a>
+    {% endif %}
+  </div>
+  {% if activity %}
+    <div class="registration-reference">
+      <strong>{{ activity.code }}</strong>
+      <span class="badge {% if editable and not correcting %}badge-neutral{% elif activity.status == 'aprobada' %}badge-ok{% elif activity.status == 'rechazada' %}badge-err{% else %}badge-warn{% endif %}">{{ activity.status_label }}</span>
+    </div>
+  {% endif %}
+  {% if latest_review and not reviewer_screen %}
+    <section class="card registration-outcome" aria-label="Resultado de revisión">
+      {% include "performance/partials/activity_review_result.html" %}
+    </section>
+  {% endif %}
+  {% if editable %}<form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}{% endif %}
+  <div class="registration-grid{% if not activity %} registration-new{% endif %}{% if reviewer_screen %} review-layout{% endif %}">
+    <section class="card registration-data" aria-labelledby="activity-data-title">
+      <h2 id="activity-data-title">Datos de la actividad</h2>
+      <dl class="registration-facts">
+        <div><dt>Funcionario</dt><dd>{{ author }}</dd></div>
+        <div><dt>Delegación</dt><dd>{{ author.delegation }}</dd></div>
+        {% if not editable %}
+          <div><dt>Fecha</dt><dd>{{ activity.date|date:"d/m/Y" }}</dd></div>
+          <div><dt>Tipo</dt><dd>{{ activity.activity_type }}</dd></div>
+          <div><dt>Solicitud</dt><dd>{{ activity.request_description|linebreaksbr }}</dd></div>
+          <div><dt>Acción realizada</dt><dd>{{ activity.action_taken|linebreaksbr }}</dd></div>
+        {% endif %}
+      </dl>
+      {% if activity and approved_count != None %}
+        <div class="activity-progress" aria-label="Avance de la meta">
+          <h3>{{ activity.meta.item_name }}</h3>
+          <p><strong data-approved-count>{{ approved_count }}</strong> actividad{{ approved_count|pluralize:",es" }} aprobada{{ approved_count|pluralize }} en este período</p>
+          <p class="help">Objetivo de la meta {{ activity.meta.target_value|floatformat:"-2" }} {{ activity.meta.unit }}</p>
+        </div>
+      {% endif %}
+      {% if editable %}{% include "performance/partials/form_fields.html" %}{% endif %}
+    </section>
+    {% if activity %}
+      <section class="card registration-photos" aria-labelledby="activity-photos-title">
+        <h2 id="activity-photos-title">Evidencia fotográfica</h2>
+        {% if editable %}<p class="help">JPG, PNG o WebP, hasta 5 MB por foto.</p>{% endif %}
+        <div class="photo-pair">
+          {% for field, stage, photo in photo_slots %}
+            <div class="photo-slot" data-photo-slot>
+              {% if editable %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{% else %}<h3>{{ field.label }}</h3>{% endif %}
+              <div class="photo-frame">
+                <img data-photo-preview alt="Foto {{ field.label|lower }}" {% if photo.file %}src="{% url 'performance:activity_photo' activity.code stage %}"{% else %}hidden{% endif %}>
+                <span data-photo-empty {% if photo.file %}hidden{% endif %}>Sin foto adjunta</span>
+              </div>
+              {% if editable %}
+                {{ field }}
+                <button type="button" class="photo-picker" data-photo-picker hidden>Adjuntar foto</button>
+                <span class="photo-filename" data-photo-filename aria-live="polite" hidden></span>
+                {{ field.errors }}
+              {% endif %}
+              {% if photo.file %}
+                {% url 'performance:activity_photo' activity.code stage as photo_url %}
+                <div class="photo-links">
+                  <a href="{{ photo_url }}" target="_blank" rel="noopener" aria-label="Abrir foto {{ field.label|lower }}">Abrir foto</a>
+                  <a href="{{ photo_url }}?download=1" aria-label="Descargar foto {{ field.label|lower }}">Descargar foto</a>
+                </div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        {% if editable %}
+          {{ photos.review_revision }}
+          {{ photos.review_revision.errors }}
+          <div class="registration-actions">
+            {% if correcting %}
+              <button type="submit" name="action" value="send" class="btn">Reenviar a revisión</button>
+            {% else %}
+              <button type="submit" name="action" value="save" class="btn btn-outline">Guardar borrador</button>
+              <button type="submit" name="action" value="send" class="btn">Enviar a revisión</button>
+            {% endif %}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+    {% if reviewer_screen %}
+      {% if review_form %}
+        <section class="card review-decision" aria-labelledby="review-decision-title">
+          <h2 id="review-decision-title">Decisión</h2>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="review">
+            {{ review_form.review_revision }}
+            {{ review_form.review_revision.errors }}
+            {{ review_form.non_field_errors }}
+            {{ review_form.decision.errors }}
+            <label for="{{ review_form.notes.id_for_label }}">{{ review_form.notes.label }}</label>
+            {{ review_form.notes }}
+            <p class="help">Obligatoria al pedir corrección o rechazar.</p>
+            {{ review_form.notes.errors }}
+            <div class="review-actions">
+              <button type="submit" name="decision" value="aprobada" class="btn">Aprobar</button>
+              <button type="submit" name="decision" value="correccion_solicitada" class="btn btn-outline">Solicitar corrección</button>
+              <button type="submit" name="decision" value="rechazada" class="btn btn-reject">Rechazar</button>
+            </div>
+          </form>
+        </section>
+      {% elif latest_review %}
+        <section class="card registration-outcome" aria-label="Resultado de revisión">
+          {% include "performance/partials/activity_review_result.html" %}
+        </section>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% if editable %}
+    {% if not activity %}
+      <div class="registration-actions registration-new">
+        <button type="submit" class="btn">Guardar borrador y continuar</button>
+      </div>
+    {% endif %}
+    </form>
+  {% endif %}
+  {% if previous_reviews %}
+    <section class="card activity-history" aria-labelledby="activity-history-title">
+      <h2 id="activity-history-title">Historial de revisión</h2>
+      <ol>
+        {% for entry in previous_reviews %}
+          <li>
+            <strong>{{ entry.get_decision_display }}</strong>
+            <span class="help">{{ entry.reviewer }} · {{ entry.created_at|date:"d/m/Y H:i" }}</span>
+            {% if entry.notes %}<p>{{ entry.notes|linebreaksbr }}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+{% endblock %}
+{% block extra_js %}
+  {% if editable and activity %}<script src="{% static 'performance/js/registration-photos.js' %}" defer></script>{% endif %}
+{% endblock %}

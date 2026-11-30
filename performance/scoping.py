@@ -26,6 +26,14 @@ from organization.models import Employee
 UNRESTRICTED_GROUP = 'Administrador'
 
 
+def active_employee(user):
+    try:
+        employee = user.employee
+    except (AttributeError, Employee.DoesNotExist):
+        return None
+    return employee if employee.is_active and employee.delegation.is_active else None
+
+
 def is_unrestricted(user):
     """True si `user` es Administrador en cualquiera de sus dos formas
     (superuser técnico de Django, o miembro del grupo `Administrador`) y por

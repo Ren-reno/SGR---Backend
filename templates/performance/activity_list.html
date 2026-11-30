@@ -3,13 +3,13 @@
 {% block body_class %} class="wide"{% endblock %}
 {% block content %}
   <div class="toolbar">
-    <h1>Actividades</h1>
+    <h1>{% if can_register %}Mis actividades{% else %}Actividades{% endif %}</h1>
     <div class="toolbar-actions">
       <a class="btn-secondary" href="{% url 'performance:home' %}">Volver al inicio</a>
       {% if perms.performance.view_activity %}
         <a class="btn-secondary" href="{% url 'performance:activity_export' %}">Exportar a Excel</a>
       {% endif %}
-      {% if perms.performance.add_activity %}
+      {% if perms.performance.add_activity or can_register %}
         <a class="btn" href="{% url 'performance:activity_create' %}">Nueva actividad</a>
       {% endif %}
     </div>
@@ -72,9 +72,10 @@
   </form>
   
   <div class="table-wrap">
-    <table class="data">
+    <table class="data activity-table">
       <thead>
         <tr>
+          <th>Código</th>
           <th>Fecha</th>
           <th>Funcionario</th>
           <th>Período</th>
@@ -82,21 +83,24 @@
           <th>Atención</th>
           <th>Meta</th>
           <th>Estado</th>
-          <th></th>
+          <th>Acciones</th>
         </tr>
       </thead>
       <tbody>
         {% for activity in activities %}
           <tr>
+            <td>{{ activity.code }}</td>
             <td>{{ activity.date|date:"d/m/Y" }}</td>
             <td>{{ activity.employee }}</td>
             <td>{{ activity.period.start_date|date:"d/m/Y" }} – {{ activity.period.end_date|date:"d/m/Y" }}</td>
             <td>{{ activity.activity_type }}</td>
             <td>{{ activity.attention }}</td>
             <td>{{ activity.meta|default_if_none:"—" }}</td>
-            <td><span class="badge badge-neutral">{{ activity.status }}</span></td>
+            <td class="activity-state"><span class="badge {% if activity.status == 'aprobada' %}badge-ok{% elif activity.status == 'rechazada' %}badge-err{% elif activity.status == 'correccion_solicitada' or activity.status == 'pendiente' %}badge-warn{% else %}badge-neutral{% endif %}">{{ activity.status_label }}</span></td>
             <td class="actions">
-              {% if perms.performance.change_activity %}
+              {% if activity.evidence_mode %}
+                <a href="{% url 'performance:activity_registration' activity.code %}">{% if activity.status == 'borrador' and can_register %}Continuar borrador{% elif activity.status == 'correccion_solicitada' and can_register %}Corregir y reenviar{% else %}Ver registro{% endif %}</a>
+              {% elif perms.performance.change_activity %}
                 <a href="{% url 'performance:activity_update' activity.pk %}">Editar</a>
               {% endif %}
               {% if perms.performance.delete_activity %}
@@ -106,7 +110,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr class="empty-row"><td colspan="8">No hay actividades para mostrar.</td></tr>
+          <tr class="empty-row"><td colspan="9">No hay actividades para mostrar.</td></tr>
         {% endfor %}
       </tbody>
     </table>

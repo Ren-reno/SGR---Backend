@@ -25,6 +25,12 @@ ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_PDF_EXTENSIONS
 PDF_MAGIC_BYTES = b'%PDF-'
 
 
+def validate_registration_photo(uploaded_file):
+    if os.path.splitext(uploaded_file.name)[1].lower() not in ALLOWED_IMAGE_EXTENSIONS:
+        raise ValidationError('Seleccione una fotografía JPG, PNG o WebP.')
+    validate_evidence_file(uploaded_file)
+
+
 def validate_evidence_file(uploaded_file):
     """
     Validador de campo para Evidence.file. Se pasa como
@@ -58,7 +64,7 @@ def validate_evidence_file(uploaded_file):
 def _validate_image_content(uploaded_file):
     try:
         Image.open(uploaded_file).verify()
-    except (UnidentifiedImageError, OSError):
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise ValidationError(
             "El archivo tiene extensión de imagen, pero su contenido no "
             "es una imagen válida (o está corrupto)."

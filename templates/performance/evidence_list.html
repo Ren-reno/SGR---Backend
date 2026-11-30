@@ -67,19 +67,23 @@
           <tr>
             <td>{{ evidence.code }}</td>
             <td>{{ evidence.date|date:"d/m/Y" }}</td>
-            <td>#{{ evidence.activity.pk }} · {{ evidence.activity.activity_type }}</td>
+            <td>{{ evidence.activity.code }} · {{ evidence.activity.activity_type }}</td>
             <td>{{ evidence.activity.employee }}</td>
             <td>
-              {% if evidence.file %}
+              {% if evidence.file and evidence.activity.evidence_mode and evidence.photo_stage != 'sin_clasificar' %}
+                <a href="{% url 'performance:activity_photo' evidence.activity.code evidence.photo_stage %}" target="_blank" rel="noopener">Ver foto {{ evidence.get_photo_stage_display|lower }}</a>
+              {% elif evidence.file %}
                 <a href="{{ evidence.file.url }}" target="_blank" rel="noopener">Ver archivo</a>
               {% else %}—{% endif %}
             </td>
             <td>
               {# review_status es un conjunto cerrado y se guarda en minúscula (Decisión 30); la etiqueta sale de las choices #}
-              <span class="badge {% if evidence.review_status == 'aprobada' %}badge-ok{% elif evidence.review_status == 'rechazada' %}badge-err{% elif evidence.review_status == 'pendiente' %}badge-warn{% else %}badge-neutral{% endif %}">{{ evidence.get_review_status_display }}</span>
+              <span class="badge {% if evidence.review_status == 'aprobada' %}badge-ok{% elif evidence.review_status == 'rechazada' %}badge-err{% elif evidence.review_status == 'pendiente' or evidence.review_status == 'correccion_solicitada' %}badge-warn{% else %}badge-neutral{% endif %}">{{ evidence.get_review_status_display }}</span>
             </td>
             <td class="actions">
-              {% if perms.performance.change_evidence %}
+              {% if evidence.activity.evidence_mode %}
+                <a href="{% url 'performance:activity_registration' evidence.activity.code %}">Ver registro</a>
+              {% elif perms.performance.change_evidence %}
                 <a href="{% url 'performance:evidence_update' evidence.pk %}">Editar</a>
               {% endif %}
               {% if perms.performance.delete_evidence %}

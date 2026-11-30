@@ -21,6 +21,7 @@ class ActivityViewSet(viewsets.ModelViewSet):
     serializer_class = ActivitySerializer
     queryset = (
         Activity.objects
+        .filter(evidence_mode=Activity.EvidenceMode.LEGACY)
         .select_related('employee', 'period', 'meta', 'attention')
         .order_by('id')
     )
