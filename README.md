@@ -2,7 +2,7 @@
 
 Aplicación web en **Django y SQLite** para registrar actividades de delegaciones municipales, adjuntar evidencias fotográficas y dar seguimiento a su revisión. Proyecto académico basado en el caso de la Municipalidad de La Serena, con una demo local y datos ficticios.
 
-[El problema](#el-problema) · [Demo visual](#demo-visual) · [Perfiles de acceso](#perfiles-de-acceso) · [Mi aporte](#mi-aporte-al-backend) · [Prueba local](#prueba-local)
+[El problema](#el-problema) · [GIFs de la demo](#demo-visual) · [Perfiles de acceso](#perfiles-de-acceso) · [Mi aporte](#mi-aporte-al-backend) · [Prueba local](#prueba-local)
 
 ![Detalle de una actividad aprobada en SGR, con fotos de antes y después, resultado e historial de revisión](docs/assets/demo/actividad-aprobada.png)
 
@@ -16,23 +16,17 @@ SGR reúne la actividad, sus fotos y las decisiones de revisión bajo un mismo c
 
 ## Demo visual
 
-El caso de ejemplo es la limpieza de una plaza. El funcionario guarda un borrador, adjunta fotos de **Antes** y **Después** y envía la actividad a revisión.
+### Registro y envío
 
-<details>
-<summary>Ver GIF de registro y envío</summary>
+El caso de ejemplo es la limpieza de una plaza. El funcionario guarda un borrador, adjunta fotos de **Antes** y **Después** y envía la actividad a revisión.
 
 ![El funcionario guarda un borrador, adjunta dos fotos y envía la actividad a revisión](docs/assets/demo/registro-y-envio.gif)
 
-</details>
+### Corrección y aprobación
 
 El verificador solicita una corrección. El funcionario reemplaza la foto posterior y reenvía la actividad con el mismo código. Al aprobarla, queda el historial de las dos decisiones.
 
-<details>
-<summary>Ver GIF de corrección y aprobación</summary>
-
 ![El verificador solicita una corrección, el funcionario reenvía y el verificador aprueba](docs/assets/demo/correccion-y-aprobacion.gif)
-
-</details>
 
 <details>
 <summary>Ver capturas de inicio de sesión y bandeja de verificación</summary>
