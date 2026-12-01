@@ -31,11 +31,12 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.core.files import File
-from django.core.management.base import BaseCommand
-from django.db import transaction
+from django.core.management import call_command
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection, transaction
 
 from organization.models import Delegation, Employee, Position
-from performance.models import Activity, CatalogItem, Evidence, Period, Validation
+from performance.models import Activity, CatalogItem, Evidence, Meta, Period, Validation
 
 User = get_user_model()
 
@@ -151,11 +152,20 @@ class Command(BaseCommand):
         parser.add_argument(
             "--password",
             default="sgr-demo-2026",
-            help="Password para los 3 usuarios de prueba (default: sgr-demo-2026).",
+            help="Contraseña inicial de las cuentas de prueba (default: sgr-demo-2026).",
+        )
+        parser.add_argument(
+            "--demo", action="store_true",
+            help="Aplica las migraciones y prepara las cuentas para revisar actividades en local.",
         )
 
     def handle(self, *args, **options):
         password = options["password"]
+        demo = options["demo"]
+        if demo:
+            if not settings.DEBUG or connection.vendor != "sqlite":
+                raise CommandError("La demo requiere SQLite y DEBUG=True.")
+            call_command("migrate", interactive=False, verbosity=options["verbosity"], stdout=self.stdout)
 
         with transaction.atomic():
             grupos = self._crear_grupos()
@@ -167,9 +177,34 @@ class Command(BaseCommand):
             actividades = self._crear_actividades(usuarios, periodo, catalogo_atencion)
             evidencias = self._crear_evidencias(actividades)
             self._crear_validaciones(evidencias, usuarios)
+            if demo:
+                self._preparar_revision_demo(password, grupos["Verificador"], usuarios, periodo)
 
         self.stdout.write(self.style.SUCCESS("Seed completado."))
         self._resumen(password)
+        if demo:
+            self.stdout.write(f"  verificador_norte_demo / {password}  (misma delegación que funcionario_demo)")
+
+    def _preparar_revision_demo(self, password, grupo, usuarios, periodo):
+        funcionario = usuarios["funcionario_demo"]
+        verificador = usuarios["verificador_funcionario"]
+        usuario, creado = User.objects.get_or_create(username="verificador_norte_demo")
+        if creado:
+            usuario.set_password(password)
+            usuario.save(update_fields=["password"])
+        usuario.groups.add(grupo)
+        Employee.objects.get_or_create(user=usuario, defaults={
+            "institutional_id": "FUNC-VERIF-DEMO-N",
+            "name": "Verificador Demo Norte",
+            "delegation": funcionario.delegation,
+            "position": verificador.position,
+        })
+        if not Meta.objects.filter(position=funcionario.position, period=periodo).exists():
+            Meta.objects.create(
+                position=funcionario.position, period=periodo,
+                item_name="Mantención de espacios públicos", target_value=5,
+                unit="actividades", weight=100,
+            )
 
     # ------------------------------------------------------------------
     # Grupos -- plan Fase 3: "antes de crear usuarios"
