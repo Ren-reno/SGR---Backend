@@ -25,7 +25,7 @@ class LoginForm(AuthenticationForm):
     """
 
     username = forms.CharField(
-        label='Usuario',
+        label='Nombre de usuario',
         widget=forms.TextInput(attrs={'autofocus': True, 'autocomplete': 'username'}),
     )
     password = forms.CharField(

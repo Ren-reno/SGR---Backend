@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import activity, commitment, evidence, home, validation
+from .views import activity, commitment, evidence, home, registration, validation
 
 app_name = 'performance'
 
@@ -9,6 +9,8 @@ urlpatterns = [
     path('activities/', activity.ActivityListView.as_view(), name='activity_list'),
     path('activities/new/', activity.ActivityCreateView.as_view(), name='activity_create'),
     path('activities/export/', activity.ActivityExportView.as_view(), name='activity_export'),
+    path('activities/<slug:code>/registro/', registration.ActivityRegistrationView.as_view(), name='activity_registration'),
+    path('activities/<slug:code>/fotos/<slug:stage>/', registration.ActivityPhotoView.as_view(), name='activity_photo'),
     path('activities/<int:pk>/edit/', activity.ActivityUpdateView.as_view(), name='activity_update'),
     path('activities/<int:pk>/delete/', activity.ActivityDeleteView.as_view(), name='activity_delete'),
     path('evidences/', evidence.EvidenceListView.as_view(), name='evidence_list'),

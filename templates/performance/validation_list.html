@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Validaciones{% endblock %}
+{% block title %}Bandeja de verificación{% endblock %}
 {% block body_class %} class="wide"{% endblock %}
 {% block content %}
   <div class="toolbar">
-    <h1>Validaciones</h1>
+    <h1>Bandeja de verificación</h1>
     <div class="toolbar-actions">
       <a class="btn-secondary" href="{% url 'performance:home' %}">Volver al inicio</a>
       {% if perms.performance.add_validation and can_review %}
@@ -12,6 +12,52 @@
     </div>
   </div>
 
+  {% if can_review %}
+    <section class="card" aria-labelledby="pending-title">
+      <h2 id="pending-title">Actividades enviadas a revisión</h2>
+      <form method="get" class="registration-search">
+        <label for="id_activity_code">Código de actividad</label>
+        <input type="text" name="activity_code" id="id_activity_code" value="{{ activity_code }}" placeholder="ACT-2026-00001">
+        <label for="id_activity_status">Estado</label>
+        <select name="activity_status" id="id_activity_status">
+          <option value=""{% if not activity_status %} selected{% endif %}>Todos</option>
+          {% for value, label in activity_states %}
+            <option value="{{ value }}"{% if activity_status == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn" type="submit">Buscar por código</button>
+        <a href="{% url 'performance:validation_list' %}">Limpiar búsqueda</a>
+      </form>
+      {% if review_queue %}
+        <div class="table-wrap review-queue">
+          <table class="data">
+            <thead><tr><th>Código</th><th>Actividad</th><th>Delegación</th><th>Estado</th></tr></thead>
+            <tbody>
+              {% for activity in review_queue %}
+                <tr>
+                  <td><a href="{% url 'performance:activity_registration' activity.code %}">{{ activity.code }}</a></td>
+                  <td>{{ activity.action_taken|truncatechars:80 }}</td>
+                  <td>{{ activity.employee.delegation }}</td>
+                  <td><span class="badge {% if activity.status == 'aprobada' %}badge-ok{% elif activity.status == 'rechazada' %}badge-err{% else %}badge-warn{% endif %}">{{ activity.status_label }}</span></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if review_queue.paginator.num_pages > 1 %}
+          <nav class="pagination" aria-label="Páginas de actividades">
+            {% if review_queue.has_previous %}<a href="{% querystring review_page=review_queue.previous_page_number %}">Anterior</a>{% endif %}
+            <span>Página {{ review_queue.number }} de {{ review_queue.paginator.num_pages }}</span>
+            {% if review_queue.has_next %}<a href="{% querystring review_page=review_queue.next_page_number %}">Siguiente</a>{% endif %}
+          </nav>
+        {% endif %}
+      {% else %}
+        <p>No hay actividades para esta búsqueda.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if can_review %}<h2 class="legacy-review-title">Validaciones de evidencias anteriores</h2>{% endif %}
   <form method="get" class="card" style="margin-bottom:1rem;">
     <div class="field-row cols-2">
       <div>

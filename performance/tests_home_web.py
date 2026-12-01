@@ -125,6 +125,20 @@ class HomeLinksByRoleTests(TestCase):
             linked_modules(response), {'activity', 'evidence', 'validation'})
         self.assertNotContains(response, EMPTY_STATE_TEXT)
 
+    def test_delegado_with_verifier_role_sees_the_review_link_as_current(self):
+        user = make_user('deleg_verif', group='Verificador')
+        user.groups.add(Group.objects.create(name='Delegado'))
+        self.client.force_login(user)
+
+        review_url = reverse(MODULES['validation'])
+        response = self.client.get(review_url)
+
+        self.assertContains(response, '<span class="session-role">Verificador</span>', html=True)
+        self.assertContains(
+            response, f'<a href="{review_url}" aria-current="location">Verificación</a>', html=True,
+        )
+        self.assertNotContains(response, f'href="{reverse(MODULES["commitment"])}"')
+
     def test_delegado_without_permissions_sees_the_empty_state(self):
         response = self.links_for(make_user('deleg', group='Delegado'))
         self.assertEqual(linked_modules(response), set())

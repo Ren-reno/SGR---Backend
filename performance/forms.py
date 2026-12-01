@@ -5,8 +5,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from organization.models import Delegation, Employee
-from .models import Activity, CatalogItem, Commitment, Evidence, Meta, Validation
+from .models import Activity, ActivityReview, CatalogItem, Commitment, Evidence, Meta, Validation
 from .scoping import scope_delegations_for_user, scope_queryset_for_user
+from .validators import validate_registration_photo
 
 # Solo dígitos y los separadores habituales de un teléfono; al menos 7
 # dígitos (evita "1" o "abc" en un campo opcional que, si se llena, debe
@@ -98,6 +99,54 @@ class ActivityForm(forms.ModelForm):
         return cleaned
 
 
+class ActivityDraftForm(ActivityForm):
+    class Meta(ActivityForm.Meta):
+        fields = (*ActivityForm.Meta.fields, 'evidence_mode')
+        labels = {**ActivityForm.Meta.labels, 'evidence_mode': 'Evidencia requerida'}
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, user=user, **kwargs)
+        self.fields['employee'].queryset = Employee.objects.filter(user=user)
+        self.fields['meta'].queryset = self.fields['meta'].queryset.filter(position=user.employee.position)
+        status = self.instance.status if self.instance.pk else Activity.STATUS_DRAFT
+        for name, value in (('employee', user.employee.pk), ('status', status)):
+            self.initial[name] = value
+            self.fields[name].disabled = True
+            self.fields[name].widget = forms.HiddenInput()
+        self.fields['evidence_mode'].required = True
+        self.fields['evidence_mode'].choices = [
+            (mode.value, mode.label) for mode in Activity.EvidenceMode if mode.value
+        ]
+        if not self.instance.pk:
+            self.initial['evidence_mode'] = Activity.EvidenceMode.REQUIRED_PAIR
+            self.initial['date'] = timezone.localdate()
+
+    def clean_date(self):
+        date = self.cleaned_data['date']
+        if date > timezone.localdate():
+            raise forms.ValidationError('La fecha de la actividad no puede ser futura.')
+        return date
+
+    def clean(self):
+        data = super().clean()
+        meta = data.get('meta')
+        period = data.get('period')
+        if meta and period and meta.period_id != period.pk:
+            self.add_error('meta', 'Selecciona una meta del período de la actividad.')
+        return data
+
+
+class ActivityPhotosForm(forms.Form):
+    before = forms.FileField(label='Antes', required=False, validators=[validate_registration_photo])
+    after = forms.FileField(label='Después', required=False, validators=[validate_registration_photo])
+    review_revision = forms.IntegerField(required=False, min_value=0, max_value=2**63 - 1, widget=forms.HiddenInput)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ('before', 'after'):
+            self.fields[name].widget.attrs.update(accept='.jpg,.jpeg,.png,.webp', **{'data-photo-input': ''})
+
+
 def _activity_label(activity):
 
     return (
@@ -130,7 +179,7 @@ class EvidenceForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.user = user
         self.fields['activity'].queryset = scope_queryset_for_user(
-            Activity.objects.select_related('employee'), user,
+            Activity.objects.filter(evidence_mode=Activity.EvidenceMode.LEGACY).select_related('employee'), user,
             delegation_lookup='employee__',
         ).order_by('-date', '-pk')
         self.fields['activity'].label_from_instance = _activity_label
@@ -169,6 +218,23 @@ DECISION_CHOICES = (
 VERIFIER_GROUP = 'Verificador'
 
 
+class ActivityReviewForm(forms.ModelForm):
+    review_revision = forms.IntegerField(required=False, min_value=0, max_value=2**63 - 1, widget=forms.HiddenInput)
+
+    class Meta:
+        model = ActivityReview
+        fields = ('decision', 'notes', 'review_revision')
+        labels = {'notes': 'Observación'}
+        widgets = {'notes': forms.Textarea(attrs={'rows': 4})}
+
+    def clean(self):
+        data = super().clean()
+        decision = data.get('decision')
+        if decision in (ActivityReview.Decision.CORRECTION, ActivityReview.Decision.REJECTED) and not data.get('notes'):
+            self.add_error('notes', 'Escribe una observación para solicitar una corrección o rechazar la actividad.')
+        return data
+
+
 class ValidationForm(forms.ModelForm):
 
     decision = forms.ChoiceField(
@@ -204,13 +270,15 @@ class ValidationForm(forms.ModelForm):
             # validando contra su queryset.
             evidence_qs = Evidence.objects.filter(pk=self.instance.evidence_id)
         else:
-            evidence_qs = Evidence.objects.filter(validation__isnull=True)
+            evidence_qs = Evidence.objects.filter(
+                validation__isnull=True, activity__evidence_mode=Activity.EvidenceMode.LEGACY,
+            )
         evidence = self.fields['evidence']
         evidence.queryset = scope_queryset_for_user(
             evidence_qs, user, delegation_lookup='activity__employee__',
         ).select_related('activity__employee').order_by('-date', 'code')
         evidence.label_from_instance = lambda obj: (
-            f'{obj.code} · {obj.date:%d/%m/%Y} · {obj.activity.employee.name}'
+            f'{obj.activity.code} · {obj.code} · {obj.date:%d/%m/%Y} · {obj.activity.employee.name}'
         )
         evidence.error_messages['invalid_choice'] = (
             'Esta evidencia no está disponible: ya tiene una validación o '

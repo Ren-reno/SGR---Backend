@@ -1,0 +1,6 @@
+<h2>{% if activity.status == 'pendiente' %}Decisión anterior al reenvío{% else %}Resultado de revisión{% endif %}</h2>
+<p class="review-result-meta">{{ latest_review.get_decision_display }} · {{ latest_review.reviewer }} · {{ latest_review.created_at|date:"d/m/Y H:i" }}</p>
+{% if latest_review.notes %}
+  <h3>Observación</h3>
+  <p class="review-observation">{{ latest_review.notes|linebreaksbr }}</p>
+{% endif %}

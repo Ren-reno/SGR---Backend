@@ -1,6 +1,6 @@
 from rest_framework import viewsets
 
-from performance.models import Evidence, Validation
+from performance.models import Activity, Evidence, Validation
 
 from .serializers_operational import EvidenceSerializer, ValidationSerializer
 
@@ -14,7 +14,7 @@ class EvidenceViewSet(viewsets.ReadOnlyModelViewSet):
 
     serializer_class = EvidenceSerializer
     lookup_field = 'code'
-    queryset = Evidence.objects.select_related('activity').order_by('code')
+    queryset = Evidence.objects.filter(activity__evidence_mode=Activity.EvidenceMode.LEGACY).select_related('activity').order_by('code')
 
 
 class ValidationViewSet(viewsets.ReadOnlyModelViewSet):
@@ -27,6 +27,7 @@ class ValidationViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ValidationSerializer
     queryset = (
         Validation.objects
+        .filter(evidence__activity__evidence_mode=Activity.EvidenceMode.LEGACY)
         .select_related('evidence', 'employee')
         .order_by('id')
     )
